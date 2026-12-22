@@ -1,63 +1,90 @@
-# IIT-Madras Shaastra Hackathon Building Crack Detection
+# Building Crack Detection
 
-We are using a modified Resnet50 model to detect cracks in concrete structures. Larger images will be cut down into equal patches. Image as well as video can be given as input. However, there might be some lag when we use video.
+Finds cracks in photos and videos of concrete, using a ResNet-50 fine-tuned on close-up concrete images. Built for the IIT Madras Shaastra hackathon.
 
-<h3>Dataset Description:</h3>
+<img src="https://user-images.githubusercontent.com/81284513/213268087-e0521485-def3-4b5a-8602-1baff377bfca.png" width="420" alt="Concrete surface that the model classified as cracked">
 
-**Dataset:** https://www.kaggle.com/datasets/xinzone/surface-crack
+*Prediction for this photo: Cracked*
 
-Training Data - split into 2 classes: Positive and Negative with 300 images in each of size 224x224
+## Quick start
 
-Test Data - 2 classes: Positive and negative with 100 images in each of size 224x224
+You need Python 3.11 or newer. The trained weights are included, so there is nothing else to download.
 
-Validation Data - 2 classes: Positive and negative with 100 images in each of size 224x224
+```bash
+git clone https://github.com/isri-ram/IITM-Building-Crack-Detection.git
+cd IITM-Building-Crack-Detection
+pip install -r requirements.txt
+python -m crack_detector samples/cracked_1.png --output annotated.png
+```
 
-Predict Set - 6 images of size 4800x3200
+```
+Cracked (1 of 1 patches show a crack)
+Saved annotated.png
+```
 
-Due to the small number of images in both classes, we're performing data augmentation.
+It works the same way on a video. One frame per second is analysed by default:
 
-<h3>Data Augmentation:</h3>
+```bash
+python -m crack_detector inspection.mp4 --output annotated.mp4 --every 0.5
+```
 
-Methods: 
-         
-* rotation_range = 3
-         
-* vertical_flip
-         
-* horizontal_flip
-         
-* brightness_range = (0.5, 1.2)
-         
-**After Augmentation:**
+Run `python -m crack_detector --help` for all options, including the crack threshold and which device to use. A GPU or Apple Silicon is used automatically when there is one.
 
-Training Data: augmented to 23,907 images in each class
+You can also use it from Python:
 
-Test Data: augmented to 7232 images in each class
+```python
+from crack_detector import CrackDetector
 
-Validation Data: augmented to 7248 images in each class
+result = CrackDetector().detect_file("wall.jpg")
+print(result.is_cracked, result.cracked_boxes)
+```
 
+## How it works
 
-**Model Architecture:**
+1. The photo is split into 224×224 patches, so fine cracks in a large photo are not lost by shrinking it.
+2. A ResNet-50 classifies each patch as cracked or not. Its ImageNet backbone is frozen, and the final layer is replaced by a small head (2048 → 128 → 2).
+3. The photo is called cracked when at least 4 patches show a crack. Photos with fewer than 16 patches need a quarter of them, rounded up.
 
-Model: Resnet50(Modified)
+## Results
 
-Subsequent layers: Dense layer of size 2048, Dense layer of size 128, softmax layer for 2 classes
-Optimizer: Adam - learning rate 0.001
+From the training run recorded in [`notebooks/2_training.ipynb`](notebooks/2_training.ipynb), measured per patch:
 
-<h3>Results</h3>
-Metrics for the trained model
+| | Accuracy | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Training, epoch 10 | 99.7% | 99.7% | 99.7% | |
+| Test (about 200 patches) | 99.2% | 100% | 98.4% | 99.2% |
 
-![Screenshot_20230121_092429](https://user-images.githubusercontent.com/81284513/213842582-88ab274f-1aa4-4e95-8dca-710115909517.png)
+![Metrics of the trained model](https://user-images.githubusercontent.com/81284513/213842582-88ab274f-1aa4-4e95-8dca-710115909517.png)
 
-Sample training images:
+The test set is small and comes from the same dataset as the training images, so expect lower accuracy on surfaces that look different. The mistakes in that test were all missed cracks, not false alarms.
 
-![image](https://user-images.githubusercontent.com/81284513/213267807-47243ad1-a49f-4981-9423-26bd1d1193a2.png)
+## Train on your own photos
 
-![image](https://user-images.githubusercontent.com/81284513/213267917-a27004b9-5f05-4260-9038-5d2cccb5a3fc.png)
+Arrange the images like this. The original data is the [Surface Crack dataset](https://www.kaggle.com/datasets/xinzone/surface-crack) on Kaggle.
 
+```
+dataset/
+├── train/
+│   ├── Negative/
+│   └── Positive/
+└── test/
+    ├── Negative/
+    └── Positive/
+```
 
-Sample prediction with image:
+```bash
+python -m crack_detector.train --data dataset
+python -m crack_detector wall.jpg --weights models/retrained.safetensors
+```
 
-<img src="https://user-images.githubusercontent.com/81284513/213268087-e0521485-def3-4b5a-8602-1baff377bfca.png" width="500" height="500">
+Add `--start-from models/crack_resnet50.safetensors` to continue from the included weights instead of starting from ImageNet. That needs far fewer images. Flips, small rotations and brightness changes are applied while training.
 
-<h3>Prediction: Cracked</h3>
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `crack_detector/` | The detector, its command line and the training script |
+| `models/` | Trained weights |
+| `samples/` | Patches to try, recovered from the training notebook's figures |
+| `notebooks/` | The original hackathon notebooks, kept as the record of the training run |
+| `tests/` | Run them with `pip install -r requirements-dev.txt` and then `pytest` |
